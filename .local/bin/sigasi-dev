@@ -15,6 +15,7 @@ EXT_TEST_USER_DATA_DIR="${TMPDIR:-/tmp}/svh-vscode-test"
 
 LSP_PROBLEMS_FILE="${XDG_RUNTIME_DIR:-/tmp}/sigasi-javac-problems"
 LSP_SERVER_DIR="$EXT_DIR/packages/sdkLin/dist/server"
+LSP_DATA_DIR="$EXT_DATA_DIR/server-data"
 LSP_TEST_INIT_SCRIPT="${XDG_RUNTIME_DIR:-/tmp}/sigasi-dev-test.gradle.kts"
 
 ext_watch_pids() {
@@ -188,6 +189,7 @@ lsp_classpath() {
 lsp_jvm_args=()
 
 lsp_start_server() {
+    mkdir -p "$LSP_DATA_DIR"
     java \
         -Dguice_bytecode_gen_option=DISABLED \
         --enable-native-access=ALL-UNNAMED \
@@ -197,7 +199,7 @@ lsp_start_server() {
         -XX:MinHeapFreeRatio=5 -XX:MaxHeapFreeRatio=30 -XX:+UseStringDeduplication \
         -Dsigasi.dev.mode=true \
         "${lsp_jvm_args[@]}" \
-        -cp "$(lsp_classpath)" com.sigasi.lsp.server.LspServer "$@" &
+        -cp "$(lsp_classpath)" com.sigasi.lsp.server.LspServer --data-location "$LSP_DATA_DIR" --enable-on-disk-caching "$@" &
     server_pid=$!
     echo "language server started (pid $server_pid)"
 }
