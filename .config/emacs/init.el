@@ -1504,6 +1504,8 @@ so the two can coexist in that variable."
   ;; match VS Code behavior
   (add-to-list 'apheleia-mode-alist
                '("/package\\(-lock\\)?\\.json\\'" . prettier-json-stringify))
+  (setf (alist-get 'prettier apheleia-formatters)
+        '("apheleia-npx" "prettier" "--stdin-filepath" filepath))
 
   (add-to-list 'apheleia-formatters
                '(sigasi-java-format . ((my/sigasi-java-format-program)
