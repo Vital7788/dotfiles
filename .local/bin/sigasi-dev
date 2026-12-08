@@ -175,8 +175,12 @@ stop_watches() {
 # module's resource folder (wavedrom's lib/) on the classpath, and loose folders all share one
 # namespace, so another module's lib/ would win.
 lsp_classpath() {
-    local cp
-    cp=$(ls "$SIGASI_REPO_ROOT"/com.sigasi.*/build/libs/*.jar | tr '\n' ':')
+    local cp="" dir
+    # Only the newest jar of each module still in the build
+    for dir in "$SIGASI_REPO_ROOT"/com.sigasi.*/build/libs; do
+        [ -f "$dir/../../build.gradle.kts" ] || continue
+        cp+="$(ls -t "$dir"/*.jar | head -1):"
+    done
     # `shipExploded' modules have no jar; assemble syncs them to build/exploded/ instead.
     cp+="$SIGASI_REPO_ROOT/com.sigasi.hdt.toolchains.stubs/build/exploded/com.sigasi.hdt.toolchains.stubs"
     cp+=":$SIGASI_REPO_ROOT/com.sigasi.hdt.verilog.verible.natives/build/exploded/com.sigasi.hdt.verilog.verible.natives"
