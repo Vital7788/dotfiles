@@ -17,6 +17,7 @@ LSP_PROBLEMS_FILE="${XDG_RUNTIME_DIR:-/tmp}/sigasi-javac-problems"
 LSP_SERVER_DIR="$EXT_DIR/packages/sdkLin/dist/server"
 LSP_DATA_DIR="$EXT_DATA_DIR/server-data"
 LSP_TEST_INIT_SCRIPT="${XDG_RUNTIME_DIR:-/tmp}/sigasi-dev-test.gradle.kts"
+GRADLE_ONE_OFF_ARGS=(-Dorg.gradle.daemon.idletimeout=900000)
 
 ext_watch_pids() {
     pgrep -f 'bin/yarn (compile:watch|watch:all)$'
@@ -69,7 +70,7 @@ ext_publish_problems() {
 
 # Parse the javac diagnostics in `gradlew --continuous' output and publish them to
 # $LSP_PROBLEMS_FILE
-# One line per problem, TAB to separate the fields
+# One line per problem, TAB to separate the fields; .building marks a build
 lsp_publish_problems() {
     setsid --fork awk -v dest="$LSP_PROBLEMS_FILE" '
         function publish(   i, tmp) {
@@ -77,7 +78,7 @@ lsp_publish_problems() {
             printf "" > tmp
             for (i = 1; i <= n; i++) print problems[i] > tmp
             close(tmp)
-            system("mv -f " tmp " " dest)
+            system("mv -f " tmp " " dest "; rm -f " dest ".building")
         }
         function flush_pending() {
             if (state) problems[++n] = sev "\t" file "\t" line "\t" (col ? col : 1) "\tjavac\t" msg
@@ -85,7 +86,9 @@ lsp_publish_problems() {
         }
         { print; fflush() }
         # Each build is one batch: the first one, then one per detected change.
-        NR == 1 || /^Change detected, executing build\.\.\./ { flush_pending(); n = 0; skip = 0 }
+        NR == 1 || /^Change detected, executing build\.\.\./ {
+            flush_pending(); n = 0; skip = 0; system("touch " dest ".building")
+        }
         # Gradle repeats the compiler output under "What went wrong"
         /^\* What went wrong:/ { flush_pending(); skip = 1 }
         /^BUILD (SUCCESSFUL|FAILED)/ { flush_pending(); skip = 0; publish(); next }
@@ -168,6 +171,7 @@ stop_watches() {
     # awk empties the files when the pipe closes; do it here too in case it died.
     : >"$EXT_PROBLEMS_FILE" 2>/dev/null || true
     : >"$LSP_PROBLEMS_FILE" 2>/dev/null || true
+    rm -f "$LSP_PROBLEMS_FILE.building"
 }
 
 # Gradle-built module jars go in front of the assembled SDK jars, so an edit is live as soon as
@@ -175,11 +179,15 @@ stop_watches() {
 # module's resource folder (wavedrom's lib/) on the classpath, and loose folders all share one
 # namespace, so another module's lib/ would win.
 lsp_classpath() {
-    local cp="" dir
+    local cp="" dir jar
     # Only the newest jar of each module still in the build
     for dir in "$SIGASI_REPO_ROOT"/com.sigasi.*/build/libs; do
         [ -f "$dir/../../build.gradle.kts" ] || continue
-        cp+="$(ls -t "$dir"/*.jar | head -1):"
+        jar=$(ls -t "$dir"/*.jar 2>/dev/null | head -1 || true)
+        # An empty entry would put the working directory on the classpath
+        if [ -n "$jar" ]; then
+            cp+="$jar:"
+        fi
     done
     # `shipExploded' modules have no jar; assemble syncs them to build/exploded/ instead.
     cp+="$SIGASI_REPO_ROOT/com.sigasi.hdt.toolchains.stubs/build/exploded/com.sigasi.hdt.toolchains.stubs"
@@ -190,9 +198,29 @@ lsp_classpath() {
     echo "$cp"
 }
 
+# A gradle build races a busy watch.
+lsp_await_idle_watch() {
+    local waited=0
+    lsp_watch_pids >/dev/null || return 0
+    while [ -e "$LSP_PROBLEMS_FILE.building" ] \
+        || [ -n "$(find "$SIGASI_REPO_ROOT"/com.sigasi.*/src -newermt '2 seconds ago' -print -quit 2>/dev/null)" ]; do
+        if [ $waited -ge 300 ]; then
+            echo "the gradle watch is still building after 300 s" >&2
+            return 1
+        fi
+        sleep 1
+        waited=$((waited + 1))
+    done
+    if grep -q '^error' "$LSP_PROBLEMS_FILE" 2>/dev/null; then
+        echo "the gradle watch reports compile errors, see \`sigasi-dev lsp problems'" >&2
+        return 1
+    fi
+}
+
 lsp_jvm_args=()
 
 lsp_start_server() {
+    lsp_await_idle_watch || true
     mkdir -p "$LSP_DATA_DIR"
     java \
         -Dguice_bytecode_gen_option=DISABLED \
@@ -205,6 +233,7 @@ lsp_start_server() {
         "${lsp_jvm_args[@]}" \
         -cp "$(lsp_classpath)" com.sigasi.lsp.server.LspServer --data-location "$LSP_DATA_DIR" --enable-on-disk-caching "$@" &
     server_pid=$!
+    server_started=$SECONDS
     echo "language server started (pid $server_pid)"
 }
 
@@ -339,7 +368,7 @@ ext_start_vscode() {
 }
 
 start_vscode_with_lsp() {
-    local inspect=$1 dead
+    local inspect=$1 dead quick_exits=0
 
     if ext_vscode_pids >/dev/null; then
         echo "VS Code is already running; stop it first" >&2
@@ -372,6 +401,17 @@ start_vscode_with_lsp() {
                 ;;
             "$server_pid")
                 if ! kill -0 "$vscode_pid" 2>/dev/null; then
+                    break
+                fi
+                # One that dies on startup would restart forever
+                if [ $((SECONDS - server_started)) -lt 10 ]; then
+                    quick_exits=$((quick_exits + 1))
+                else
+                    quick_exits=0
+                fi
+                if [ $quick_exits -ge 3 ]; then
+                    echo "language server exited within 10 s three times in a row; not restarting it." \
+                        "Fix the cause, then run \`sigasi-dev lsp start'" >&2
                     break
                 fi
                 echo "language server exited; restarting with the latest build"
@@ -447,6 +487,15 @@ ext_filter_test_output() {
     '
 }
 
+# The tests start the server in $LSP_SERVER_DIR, which the watch doesn't update
+ext_refresh_sdk() {
+    lsp_await_idle_watch || return 1
+    (cd "$SIGASI_REPO_ROOT" && ./gradlew -q "${GRADLE_ONE_OFF_ARGS[@]}" :com.sigasi.sdk:assembleSdkLin) || return 1
+    if [ "$SIGASI_REPO_ROOT/com.sigasi.sdk/build/sdk/sigasi-sdk-lin.zip" -nt "$LSP_SERVER_DIR" ]; then
+        (cd "$EXT_DIR" && yarn workspace @sigasi/sdk-lin build) || return 1
+    fi
+}
+
 # Run test $3 of source file $2, or all of the file's tests when no title is
 # given.  $1 holds the extension host on its first line and announces the port
 # to attach a debugger to.
@@ -481,6 +530,7 @@ ext_run_tests() {
     fi
 
     ext_start_watch
+    ext_refresh_sdk || return 1
 
     ext_write_test_preload
     args+=(--file "$EXT_TEST_PRELOAD" --color)
@@ -527,12 +577,18 @@ allprojects {
             }
         }
         val log = logger
-        afterSuite(KotlinClosure2<TestDescriptor, TestResult, Unit>({ suite, result ->
-            if (suite.parent == null) {
-                log.quiet("${result.successfulTestCount} passed, ${result.failedTestCount} failed, " +
-                    "${result.skippedTestCount} skipped")
+        // afterSuite(Closure) is deprecated, which fails the build
+        addTestListener(object : TestListener {
+            override fun beforeSuite(suite: TestDescriptor) {}
+            override fun beforeTest(testDescriptor: TestDescriptor) {}
+            override fun afterTest(testDescriptor: TestDescriptor, result: TestResult) {}
+            override fun afterSuite(suite: TestDescriptor, result: TestResult) {
+                if (suite.parent == null) {
+                    log.quiet("${result.successfulTestCount} passed, ${result.failedTestCount} failed, " +
+                        "${result.skippedTestCount} skipped")
+                }
             }
-        }))
+        })
     }
 }
 EOF
@@ -588,6 +644,8 @@ lsp_run_tests() {
         esac
     done
 
+    lsp_await_idle_watch || return 1
+
     lsp_write_test_init_script
     # `--rerun': an up-to-date test task runs nothing and reports nothing.
     args+=(--tests "$filter" --rerun --init-script "$LSP_TEST_INIT_SCRIPT")
@@ -599,7 +657,7 @@ lsp_run_tests() {
     # A filter matching nothing already fails the build, like `--fail-zero'.
     (
         cd "$SIGASI_REPO_ROOT" \
-            && exec ./gradlew -q --console=colored ":$module:test" "${args[@]}"
+            && exec ./gradlew -q --console=colored "${GRADLE_ONE_OFF_ARGS[@]}" ":$module:test" "${args[@]}"
     )
 }
 
@@ -618,21 +676,23 @@ usage: sigasi-dev COMMAND [ARGUMENT]...
   ext watch              start the yarn watchers
   ext problems           print the problems the tsc watch last reported
   ext test [--debug] FILE [TITLE]
-                         run a test file, or the one test with that title
+                         run a test file, or the one test with that title,
+                         against an SDK assembled from the current code
   ext port [--follow]    print the inspector port of a running extension host,
                          with --follow again each time it restarts
 
   lsp start [ARGUMENT]...
                          build the language server and run it in the foreground
   lsp debug [ARGUMENT]...
-                         run the last build of the language server, held until a
+                         like `lsp start', but the server is held until a
                          debugger attaches to the port it reports
   lsp watch              rebuild the language server as its sources change
   lsp problems           print the javac problems the gradle watch last reported
   lsp test [--debug] FILE [[NESTED.]METHOD]
                          run a test class, or one of its nested classes or test
                          methods.  --debug holds the test JVM until a debugger
-                         attaches to the port it reports
+                         attaches to the port it reports.  Waits until the
+                         gradle watch is idle
 
 `ext' may be left out: `watch' means `ext watch'.
 EOF
