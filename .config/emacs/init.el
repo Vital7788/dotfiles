@@ -1570,7 +1570,7 @@ or when no line changed."
   :ensure nil
   :hook ((java-mode java-ts-mode) . my/java-eglot-ensure)
   :init
-  (defvar my/java-server 'jls
+  (defvar my/java-server 'intellij
     "Java language server for the Sigasi repo: `jls' or `intellij'.
 Applies to the next server eglot starts.")
 
