@@ -232,6 +232,9 @@ instead."
     (unless (derived-mode-p 'magit-mode)
       (visual-wrap-prefix-mode 1))))
 (my/global-visual-wrap-prefix-mode 1)
+;; whitespace's "»\t" tab-mark makes `string-width' count each tab as 1+tab-width
+(advice-add 'visual-wrap--content-prefix :around
+            (lambda (f &rest args) (let ((buffer-display-table nil)) (apply f args))))
 (setq visual-line-fringe-indicators '(left-curly-arrow nil))
 
 (use-package nerd-icons
