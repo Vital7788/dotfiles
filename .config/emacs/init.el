@@ -226,16 +226,29 @@ instead."
 (blink-cursor-mode 0)
 
 (global-visual-line-mode 1) ; wrap lines
-(define-globalized-minor-mode my/global-visual-wrap-prefix-mode
-  visual-wrap-prefix-mode
-  (lambda ()
-    (unless (derived-mode-p 'magit-mode)
-      (visual-wrap-prefix-mode 1))))
-(my/global-visual-wrap-prefix-mode 1)
-;; whitespace's "»\t" tab-mark makes `string-width' count each tab as 1+tab-width
-(advice-add 'visual-wrap--content-prefix :around
-            (lambda (f &rest args) (let ((buffer-display-table nil)) (apply f args))))
-(setq visual-line-fringe-indicators '(left-curly-arrow nil))
+
+(defun my/showbreak--fontify (beg end)
+  (save-excursion
+    (goto-char beg)
+    (forward-line 0)
+    (while (< (point) end)
+      (put-text-property (point) (pos-eol) 'wrap-prefix
+                         (concat (make-string (current-indentation) ?\s)
+                                 (propertize "↪ " 'face 'shadow)))
+      (forward-line 1)))
+  `(jit-lock-bounds ,beg . ,(point)))
+
+(define-minor-mode my/showbreak-mode
+  "Indent wrapped lines to their line's indentation and mark them with ↪."
+  :lighter nil
+  (if my/showbreak-mode
+      (jit-lock-register #'my/showbreak--fontify)
+    (jit-lock-unregister #'my/showbreak--fontify)
+    (with-silent-modifications
+      (remove-text-properties (point-min) (point-max) '(wrap-prefix nil)))))
+(add-hook 'prog-mode-hook #'my/showbreak-mode)
+(add-hook 'text-mode-hook
+          (lambda () (unless (derived-mode-p 'org-mode) (my/showbreak-mode 1)))) ; org-indent-mode handles org
 
 (use-package nerd-icons
   :ensure t)
