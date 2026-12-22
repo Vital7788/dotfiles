@@ -38,7 +38,7 @@
 
     "custom/updates": {
         "format": "󰚰 {}",
-        "exec": "timestamp=$(command -v emerge >/dev/null 2>&1 && emerge --info | grep \"Timestamp of repository gentoo\" | awk -F ': ' '{print $2}' || dnf history list | grep \"dnf upgrade --refresh\" | head -n1 | awk '{print $5, $6}'); echo \"$(( ($(date +%s) - $(date --date \"$timestamp\" +%s)) \/ 86400 ))d\"",
+        "exec": "timestamp=$(command -v emerge >/dev/null 2>&1 && cat \"$(portageq get_repo_path / gentoo)/metadata/timestamp.chk\" || dnf history list | grep \"dnf upgrade --refresh\" | head -n1 | awk '{print $5, $6}'); echo \"$(( ($(date +%s) - $(date --date \"$timestamp\" +%s)) \/ 86400 ))d\"",
         "interval": 3600,
     },
 
