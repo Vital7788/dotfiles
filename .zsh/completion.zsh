@@ -1,3 +1,6 @@
+# https://github.com/gradle/gradle-completion
+fpath=(${HOME}/.zsh/gradle-completion $fpath)
+
 # should be called before compinit
 zmodload zsh/complist
 
