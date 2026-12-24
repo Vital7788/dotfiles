@@ -377,6 +377,7 @@ start_vscode_with_lsp() {
 
     ext_start_watch
     lsp_start_watch
+    ext_refresh_sdk || return 1
 
     server_pid=""
     vscode_pid=""
@@ -490,9 +491,18 @@ ext_filter_test_output() {
 # The tests start the server in $LSP_SERVER_DIR, which the watch doesn't update
 ext_refresh_sdk() {
     lsp_await_idle_watch || return 1
-    (cd "$SIGASI_REPO_ROOT" && ./gradlew -q "${GRADLE_ONE_OFF_ARGS[@]}" :com.sigasi.sdk:assembleSdkLin) || return 1
+    local cli_jar ext_cli_jar
+    (cd "$SIGASI_REPO_ROOT" \
+        && ./gradlew -q "${GRADLE_ONE_OFF_ARGS[@]}" :com.sigasi.sdk:assembleSdkLin :com.sigasi.sdk:cliOnlyJars) \
+        || return 1
     if [ "$SIGASI_REPO_ROOT/com.sigasi.sdk/build/sdk/sigasi-sdk-lin.zip" -nt "$LSP_SERVER_DIR" ]; then
         (cd "$EXT_DIR" && npm run build -w @sigasi/sdk-lin) || return 1
+    fi
+    # The CLI jar ships apart from the SDK.
+    cli_jar=$(ls -t "$SIGASI_REPO_ROOT"/com.sigasi.sdk/build/cli-extra/com.sigasi.lsp.cli-*.jar 2>/dev/null | head -1 || true)
+    ext_cli_jar=$(ls -t "$EXT_DIR"/packages/buildUtils/dist/cli/com.sigasi.lsp.cli-*.jar 2>/dev/null | head -1 || true)
+    if [ -n "$cli_jar" ] && { [ -z "$ext_cli_jar" ] || [ "$cli_jar" -nt "$ext_cli_jar" ]; }; then
+        (cd "$EXT_DIR" && npm run build -w @sigasi/build-utils) || return 1
     fi
 }
 
