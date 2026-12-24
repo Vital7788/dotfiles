@@ -2393,7 +2393,8 @@ Not permanent, so `recompile' resets it.")
       '((typescript "https://github.com/tree-sitter/tree-sitter-typescript"
                     "master" "typescript/src")
         (tsx "https://github.com/tree-sitter/tree-sitter-typescript"
-             "master" "tsx/src")))
+             "master" "tsx/src")
+        (kotlin "https://github.com/fwcd/tree-sitter-kotlin")))
 
 (dolist (lang treesit-language-source-alist)
   (unless (treesit-language-available-p (car lang))
@@ -2411,6 +2412,10 @@ Not permanent, so `recompile' resets it.")
          ("\\.tsx\\'" . tsx-ts-mode))
   :config
   :hook (typescript-ts-base-mode . eglot-ensure))
+
+(use-package kotlin-ts-mode
+  :ensure t
+  :mode (("\\.kt\\'" . kotlin-ts-mode)))
 
 (use-package markdown-mode
   :ensure t
