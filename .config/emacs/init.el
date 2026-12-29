@@ -28,6 +28,7 @@
 
 (setq-default indent-tabs-mode nil)
 (setq-default tab-width 4)
+(setq-default fill-column 120)
 
 ;; Adopt the indentation actually used by the visited file (tabs vs spaces, and
 ;; the offset), falling back to the defaults above when there is none to detect.
