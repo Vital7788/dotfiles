@@ -1542,10 +1542,10 @@ so the two can coexist in that variable."
   (add-to-list 'apheleia-mode-alist '(java-ts-mode . sigasi-java-format))
 
   (defun my/sigasi-java-format-script ()
-    "Return the repo's FormatJava.java above this buffer's file, or nil."
+    "Return the Sigasi repo's gradlew above this buffer's file, or nil."
     (when-let* ((file buffer-file-name)
-                (root (locate-dominating-file file "scripts/FormatJava.java")))
-      (expand-file-name "scripts/FormatJava.java" root)))
+                (root (locate-dominating-file file "scripts/FormatJavaImpl.java")))
+      (expand-file-name "gradlew" root)))
 
   (defun my/git (&rest args)
     "Run git with ARGS beside this buffer's file. Return stdout lines, or nil on failure."
@@ -1575,15 +1575,17 @@ Diffing the file on disk is safe: Apheleia runs after the save."
             (string-join (nreverse ranges) ","))))))
 
   (defun my/sigasi-java-format-program ()
-    "Command running FormatJava.java; \"true\" outside the Sigasi repo
+    "Command running `gradlew formatJava'; \"true\" outside the Sigasi repo
 or when no line changed."
-    (if-let* ((script (my/sigasi-java-format-script))
+    (if-let* ((gradlew (my/sigasi-java-format-script))
               ((my/sigasi-java-changed-lines)))
-        (list "java" script)
+        ;; Gradle wants the file and --lines in one --args string; $0 is gradlew.
+        (list "sh" "-c" "exec \"$0\" -q -p \"${0%/*}\" :formatJava --args=\"$*\""
+              gradlew)
       "true"))
 
   (defun my/sigasi-java-format-lines-args ()
-    "`--lines' arguments for FormatJava.java; nil formats the whole file."
+    "`--lines' arguments for formatJava; nil formats the whole file."
     (when-let* (((my/sigasi-java-format-script))
                 (lines (my/sigasi-java-changed-lines))
                 ((stringp lines)))
