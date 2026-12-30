@@ -9,7 +9,7 @@ if [[ ! -d $HOME/.cfg ]]; then
     fresh=true
 fi
 
-config remote set-branches origin '*'
+config config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
 config config status.showUntrackedFiles no
 config fetch origin
 config branch -u origin/main main
