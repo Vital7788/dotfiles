@@ -248,6 +248,16 @@ instead."
     (with-silent-modifications
       (remove-text-properties (point-min) (point-max) '(wrap-prefix nil)))))
 (add-hook 'prog-mode-hook #'my/showbreak-mode)
+
+;; Let long code lines wrap at `.'
+(defvar my/code-category-table
+  (let ((table (copy-category-table)))
+    (modify-category-entry ?. ?| table)
+    table))
+(add-hook 'prog-mode-hook
+          (lambda ()
+            (set-category-table my/code-category-table)
+            (setq-local word-wrap-by-category t)))
 (add-hook 'text-mode-hook
           (lambda () (unless (derived-mode-p 'org-mode) (my/showbreak-mode 1)))) ; org-indent-mode handles org
 
